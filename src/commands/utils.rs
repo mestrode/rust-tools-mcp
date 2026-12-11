@@ -7,20 +7,12 @@ use serde_json::{Map, Value};
 use std::process::Command;
 
 /// Execute a cargo subcommand with the given arguments
-pub fn execute_cargo_command(
-    subcommand: &str,
-    args: &[&str],
-    working_dir: Option<&str>,
-) -> Result<String, CommandError> {
+pub fn execute_cargo_command(subcommand: &str, args: &[&str]) -> Result<String, CommandError> {
     let mut cmd = Command::new("cargo");
     cmd.arg(subcommand);
 
     for arg in args {
         cmd.arg(arg);
-    }
-
-    if let Some(dir) = working_dir {
-        cmd.current_dir(dir);
     }
 
     let output = cmd.output().map_err(|e| {
@@ -42,17 +34,12 @@ pub fn execute_cargo_command(
 pub fn execute_cargo_command_full(
     subcommand: &str,
     args: &[&str],
-    working_dir: Option<&str>,
 ) -> Result<(String, String), CommandError> {
     let mut cmd = Command::new("cargo");
     cmd.arg(subcommand);
 
     for arg in args {
         cmd.arg(arg);
-    }
-
-    if let Some(dir) = working_dir {
-        cmd.current_dir(dir);
     }
 
     let output = cmd.output().map_err(|e| {

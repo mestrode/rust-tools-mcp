@@ -13,7 +13,6 @@ All cargo commands support:
 - **Structured diagnostics**: JSON-based error/warning messages with file, line, column, and suggested fixes
 - **Deduplication**: Automatic removal of duplicate diagnostics
 - **Severity sorting**: Errors and warnings sorted by severity (errors > warnings > notes > help)
-- **Working directory**: Optional `working_dir` parameter to specify where cargo commands run
 
 Available commands:
 - **cargo_fmt**: Format Rust code according to rustfmt rules
