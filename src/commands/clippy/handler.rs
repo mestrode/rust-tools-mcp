@@ -51,8 +51,6 @@ pub struct ClippyDiagnostic {
     pub line: Option<u32>,
     /// Column number
     pub column: Option<u32>,
-    /// Full rendered message
-    pub rendered: String,
     /// Suggested replacement text
     pub suggested_replacement: Option<String>,
 }
@@ -254,11 +252,6 @@ fn parse_compiler_message(message: &serde_json::Value) -> Option<ClippyDiagnosti
     let level = message_obj.get("level")?.as_str()?.to_string();
     let code = message_obj.get("code")?.as_str().map(String::from);
     let message_text = message_obj.get("message")?.as_str().map(String::from);
-    let rendered = message_obj
-        .get("rendered")
-        .and_then(|v| v.as_str())
-        .map(String::from)
-        .or_else(|| message_text.clone());
 
     let (file, line, column, suggested_replacement) = extract_spans(message);
 
@@ -269,7 +262,6 @@ fn parse_compiler_message(message: &serde_json::Value) -> Option<ClippyDiagnosti
         file,
         line,
         column,
-        rendered: rendered.unwrap_or_default(),
         suggested_replacement,
     })
 }

@@ -46,8 +46,6 @@ pub struct CheckDiagnostic {
     pub line: Option<u32>,
     /// Column number
     pub column: Option<u32>,
-    /// Full rendered message
-    pub rendered: String,
     /// Suggested replacement text
     pub suggested_replacement: Option<String>,
 }
@@ -215,11 +213,6 @@ fn parse_compiler_message(message: &serde_json::Value) -> Option<CheckDiagnostic
     let level = message_obj.get("level")?.as_str()?.to_string();
     let code = message_obj.get("code")?.as_str().map(String::from);
     let message_text = message_obj.get("message")?.as_str().map(String::from);
-    let rendered = message_obj
-        .get("rendered")
-        .and_then(|v| v.as_str())
-        .map(String::from)
-        .or_else(|| message_text.clone());
 
     // Extract file and line from spans
     let (file, line, column, suggested_replacement) = extract_spans(message);
@@ -231,7 +224,6 @@ fn parse_compiler_message(message: &serde_json::Value) -> Option<CheckDiagnostic
         file,
         line,
         column,
-        rendered: rendered.unwrap_or_default(),
         suggested_replacement,
     })
 }
@@ -427,7 +419,6 @@ mod tests {
                 file: Some("src/error/mod.rs".to_string()),
                 line: Some(70),
                 column: Some(1),
-                rendered: "error[E0583]: file not found for module `respons`".to_string(),
                 suggested_replacement: None,
             },
             CheckDiagnostic {
@@ -437,7 +428,6 @@ mod tests {
                 file: Some("src/error/mod.rs".to_string()),
                 line: Some(72),
                 column: Some(9),
-                rendered: "warning[E0432]: unresolved import".to_string(),
                 suggested_replacement: Some("respons".to_string()),
             },
         ];
@@ -549,7 +539,6 @@ mod tests {
                 "edition": "2021"
             },
             "message": {
-                "rendered": "error[E0583]: file not found for module `respons`\n  --> src/error/mod.rs:70:1\n   |\n70 | mod respons;\n   | ^^^^^^^^^^^^\n",
                 "level": "error",
                 "code": "E0583",
                 "message": "file not found for module `respons`",
@@ -573,7 +562,6 @@ mod tests {
         assert_eq!(diagnostic.file, Some("src/error/mod.rs".to_string()));
         assert_eq!(diagnostic.line, Some(70));
         assert_eq!(diagnostic.column, Some(1));
-        assert!(diagnostic.rendered.contains("error[E0583]"));
     }
 
     #[test]
@@ -668,7 +656,6 @@ mod tests {
                 file: None,
                 line: None,
                 column: None,
-                rendered: "warning".to_string(),
                 suggested_replacement: None,
             },
             CheckDiagnostic {
@@ -678,7 +665,6 @@ mod tests {
                 file: None,
                 line: None,
                 column: None,
-                rendered: "error".to_string(),
                 suggested_replacement: None,
             },
             CheckDiagnostic {
@@ -688,7 +674,6 @@ mod tests {
                 file: None,
                 line: None,
                 column: None,
-                rendered: "note".to_string(),
                 suggested_replacement: None,
             },
         ];
