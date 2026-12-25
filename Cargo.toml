@@ -7,7 +7,6 @@ authors = ["mestrode <35630715+mestrode@users.noreply.github.com>"]
 license = "MIT OR Apache-2.0"
 readme = "README.md"
 repository = "https://github.com/mestrode/rust-tools-mcp"
-homepage = "https://github.com/mestrode/rust-tools-mcp"
 documentation = "https://docs.rs/rust-tools-mcp"
 keywords = ["mcp", "coverage", "rust", "llvm-cov", "testing", "cargo", "development-tools"]
 categories = ["development-tools::testing", "development-tools::profiling", "development-tools::build-utils"]
