@@ -190,6 +190,29 @@ pub struct GetFilesCoverageParams {
     pub coverage_below: Option<f64>,
 }
 
+/// Parameters for get_lcov_report tool
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct GetLcovReportParams {
+    /// Analyze entire workspace
+    #[serde(default)]
+    pub workspace: bool,
+    /// Specific crate in workspace
+    pub package: Option<String>,
+    /// Output path for the LCOV report
+    pub output_path: Option<String>,
+}
+
+/// Result for get_lcov_report tool
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct LcovReportResult {
+    /// Whether the report was created successfully
+    pub success: bool,
+    /// Absolute path to the generated LCOV report
+    pub path: Option<String>,
+    /// Error message if report creation failed
+    pub error: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

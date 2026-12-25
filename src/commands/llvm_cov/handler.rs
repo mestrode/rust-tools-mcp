@@ -21,6 +21,21 @@ pub fn build_llvm_cov_command(workspace: bool, package: Option<&str>) -> Command
     cmd
 }
 
+/// Build cargo llvm-cov command for generating an LCOV report
+pub fn build_lcov_command(workspace: bool, package: Option<&str>, output_path: &str) -> Command {
+    let mut cmd = Command::new("cargo");
+    cmd.arg("llvm-cov");
+
+    if workspace {
+        cmd.arg("--workspace");
+    } else if let Some(pkg) = package {
+        cmd.args(["--package", pkg]);
+    }
+
+    cmd.args(["--lcov", "--output-path", output_path]);
+    cmd
+}
+
 /// Execute cargo llvm-cov and return the JSON output
 pub fn execute_llvm_cov(workspace: bool, package: Option<&str>) -> Result<String> {
     let mut cmd = build_llvm_cov_command(workspace, package);
@@ -123,5 +138,29 @@ mod tests {
             "Should include llvm-cov subcommand"
         );
         assert!(cmd_str.contains("--json"), "Should include --json flag");
+    }
+
+    #[test]
+    fn test_build_lcov_command() {
+        let cmd = build_lcov_command(true, None, "lcov.info");
+        let cmd_str = format!("{:?}", cmd);
+
+        assert!(
+            cmd_str.contains("llvm-cov"),
+            "Should include llvm-cov subcommand"
+        );
+        assert!(
+            cmd_str.contains("--workspace"),
+            "Should include --workspace flag"
+        );
+        assert!(cmd_str.contains("--lcov"), "Should include --lcov flag");
+        assert!(
+            cmd_str.contains("--output-path"),
+            "Should include --output-path flag"
+        );
+        assert!(
+            cmd_str.contains("lcov.info"),
+            "Should include the output path"
+        );
     }
 }

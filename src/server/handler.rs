@@ -8,12 +8,15 @@ use crate::commands::check::{CheckParams, create_schema as create_check_schema, 
 use crate::commands::clean::{CleanParams, create_schema as create_clean_schema, handle_clean};
 use crate::commands::clippy::{ClippyParams, create_schema as create_clippy_schema, handle_clippy};
 use crate::commands::coverage::{
-    create_execute_schema, create_file_schema, create_line_schema, handle_execute_coverage,
-    handle_get_file_coverage, handle_get_line_coverage,
+    create_execute_schema, create_file_schema, create_lcov_schema, create_line_schema,
+    handle_execute_coverage, handle_get_file_coverage, handle_get_lcov_report,
+    handle_get_line_coverage,
 };
 use crate::commands::fmt::{FmtParams, create_schema as create_fmt_schema, handle_fmt};
 use crate::commands::test::{TestParams, create_schema as create_test_schema, handle_test};
-use crate::model::{ExecuteCoverageParams, GetFileLineCoverageParams, GetFilesCoverageParams};
+use crate::model::{
+    ExecuteCoverageParams, GetFileLineCoverageParams, GetFilesCoverageParams, GetLcovReportParams,
+};
 use rmcp::{
     ErrorData as McpError,
     handler::server::ServerHandler,
@@ -304,6 +307,32 @@ impl ServerHandler for CoverageServer {
                     )),
                 }
             }
+            "get_lcov_report" => {
+                let args = request.arguments.clone().unwrap_or_default();
+                let params: GetLcovReportParams = serde_json::from_value(Value::Object(args))
+                    .map_err(|e| {
+                        McpError::invalid_params(
+                            format!("Invalid parameters for get_lcov_report: {}", e),
+                            None,
+                        )
+                    })?;
+
+                match handle_get_lcov_report(params) {
+                    Ok(result) => {
+                        let structured = serde_json::to_value(result)
+                            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+                        Ok(CallToolResponse::Complete(CallToolResult::structured(
+                            structured,
+                        )))
+                    }
+                    Err(e) => Ok(CallToolResponse::Complete(
+                        CallToolResult::structured_error(json!({
+                            "success": false,
+                            "error": e.to_string()
+                        })),
+                    )),
+                }
+            }
             _ => Err(McpError::method_not_found::<
                 rmcp::model::CallToolRequestMethod,
             >()),
@@ -318,6 +347,7 @@ impl ServerHandler for CoverageServer {
         let execute_schema = create_execute_schema();
         let file_schema = create_file_schema();
         let line_schema = create_line_schema();
+        let lcov_schema = create_lcov_schema();
         let fmt_schema = create_fmt_schema();
         let check_schema = create_check_schema();
         let clippy_schema = create_clippy_schema();
@@ -372,6 +402,11 @@ impl ServerHandler for CoverageServer {
                 "get_file_line_coverage",
                 "Get line-by-line coverage details for a specific file using cargo-llvm-cov. Shows which lines were executed during tests.",
                 line_schema,
+            ),
+            Tool::new(
+                "get_lcov_report",
+                "Generate an LCOV report file using cargo-llvm-cov for VS Code coverage extensions.",
+                lcov_schema,
             ),
         ];
 

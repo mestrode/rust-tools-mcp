@@ -3,13 +3,16 @@
 //! This module provides the handler functions for coverage analysis.
 
 use crate::commands::coverage::parser::{parse_file_coverage, parse_line_coverage};
+use crate::commands::llvm_cov::build_lcov_command;
 use crate::commands::llvm_cov::execute_llvm_cov;
 use crate::error::Result;
 use crate::model::{
     CoverageMetrics, CoverageSummary, ExecuteCoverageParams, FileCoverageResult,
-    GetFileLineCoverageParams, GetFilesCoverageParams, LineCoverageResult, ThresholdResult,
+    GetFileLineCoverageParams, GetFilesCoverageParams, GetLcovReportParams, LcovReportResult,
+    LineCoverageResult, ThresholdResult,
 };
 use serde_json::Map;
+use std::path::PathBuf;
 
 /// Validate execute coverage parameters
 pub fn validate_execute_params(params: &ExecuteCoverageParams) -> Result<()> {
@@ -64,6 +67,83 @@ pub fn validate_line_params(params: &GetFileLineCoverageParams) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Validate LCOV report parameters
+pub fn validate_lcov_params(params: &GetLcovReportParams) -> Result<()> {
+    if params.workspace && params.package.is_some() {
+        return Err(crate::error::CoverageError::Validation(
+            "Cannot specify both 'workspace' and 'package'. Use one or the other, or neither for the current package.".to_string(),
+        ));
+    }
+
+    Ok(())
+}
+
+/// Generate an LCOV report for VS Code coverage extensions
+pub fn handle_get_lcov_report(params: GetLcovReportParams) -> Result<LcovReportResult> {
+    validate_lcov_params(&params)?;
+
+    let output_path = params
+        .output_path
+        .unwrap_or_else(|| "lcov.info".to_string());
+    let output_path = PathBuf::from(output_path);
+    let absolute_path = if output_path.is_absolute() {
+        output_path
+    } else {
+        std::env::current_dir()
+            .map_err(|e| {
+                crate::error::CoverageError::ExecutionFailed(format!(
+                    "Failed to determine current directory: {}",
+                    e
+                ))
+            })?
+            .join(output_path)
+    };
+
+    if let Some(parent) = absolute_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).map_err(|e| {
+            crate::error::CoverageError::ExecutionFailed(format!(
+                "Failed to create LCOV output directory: {}",
+                e
+            ))
+        })?;
+    }
+
+    let mut cmd = build_lcov_command(
+        params.workspace,
+        params.package.as_deref(),
+        absolute_path.to_string_lossy().as_ref(),
+    );
+    let output = cmd.output().map_err(|e| {
+        crate::error::CoverageError::ExecutionFailed(format!(
+            "Failed to execute cargo llvm-cov for LCOV report: {}",
+            e
+        ))
+    })?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(crate::error::CoverageError::ExecutionFailed(format!(
+            "cargo llvm-cov failed to generate LCOV report: {}",
+            stderr
+        )));
+    }
+
+    if !absolute_path.is_file() {
+        return Err(crate::error::CoverageError::ExecutionFailed(format!(
+            "cargo llvm-cov completed but LCOV report was not found at {}",
+            absolute_path.display()
+        )));
+    }
+
+    Ok(LcovReportResult {
+        success: true,
+        path: Some(absolute_path.to_string_lossy().into_owned()),
+        error: None,
+    })
 }
 
 /// Handler for execute_coverage tool
@@ -316,5 +396,44 @@ pub fn create_line_schema() -> Map<String, serde_json::Value> {
     let required = vec![serde_json::Value::String("file".to_string())];
     schema.insert("required".to_string(), serde_json::Value::Array(required));
 
+    schema
+}
+
+/// Create schema for get_lcov_report tool
+pub fn create_lcov_schema() -> Map<String, serde_json::Value> {
+    let mut properties = Map::new();
+
+    properties.insert(
+        "workspace".to_string(),
+        serde_json::Value::Object(create_property("boolean", "Analyze entire workspace")),
+    );
+    properties.insert(
+        "package".to_string(),
+        serde_json::Value::Object(create_property("string", "Specific crate in workspace")),
+    );
+    properties.insert(
+        "output_path".to_string(),
+        serde_json::Value::Object(create_property(
+            "string",
+            "Output path for lcov.info (defaults to lcov.info in the current directory)",
+        )),
+    );
+
+    let mut schema = Map::new();
+    schema.insert(
+        "type".to_string(),
+        serde_json::Value::String("object".to_string()),
+    );
+    schema.insert(
+        "properties".to_string(),
+        serde_json::Value::Object(properties),
+    );
+    schema.insert(
+        "description".to_string(),
+        serde_json::Value::String(
+            "Generate an LCOV report file using cargo-llvm-cov for VS Code coverage extensions."
+                .to_string(),
+        ),
+    );
     schema
 }

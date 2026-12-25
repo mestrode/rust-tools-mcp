@@ -22,3 +22,6 @@
 
 # OpenCode
 .opencode/
+
+# LLVM test coverage
+lcov.info
