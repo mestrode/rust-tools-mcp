@@ -205,7 +205,20 @@ fn parse_compiler_message(message: &serde_json::Value) -> Option<CheckDiagnostic
     let message_obj = message.get("message")?.as_object()?;
 
     let level = message_obj.get("level")?.as_str()?.to_string();
-    let code = message_obj.get("code")?.as_str().map(String::from);
+    
+    // The code can be either directly in message.code (string) or nested in message.code.code
+    let code = message_obj
+        .get("code")
+        .and_then(|c| {
+            if let Some(code_str) = c.as_str() {
+                Some(code_str.to_string())
+            } else if let Some(code_obj) = c.as_object() {
+                code_obj.get("code").and_then(|c| c.as_str()).map(String::from)
+            } else {
+                None
+            }
+        });
+    
     let message_text = message_obj.get("message")?.as_str().map(String::from);
 
     // Extract file and line from spans
