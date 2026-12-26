@@ -97,28 +97,34 @@ pub fn parse_test_output(output: &str) -> TestSummary {
         filtered_out: 0,
     };
 
-    // Parse the test summary line
+    // Parse all test summary lines and accumulate results
     for line in output.lines() {
         if line.contains("test result:") {
             // Example: "test result: ok. 5 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out"
             let parts: Vec<&str> = line.split_whitespace().collect();
 
+            let mut local_passed = 0u32;
+            let mut local_failed = 0u32;
+            let mut local_ignored = 0u32;
+            let mut local_measured = 0u32;
+            let mut local_filtered_out = 0u32;
+
             for (i, part) in parts.iter().enumerate() {
                 if *part == "passed;" || *part == "passed," {
                     if i > 0 && parts[i - 1].parse::<u32>().is_ok() {
-                        summary.tests_passed = parts[i - 1].parse().unwrap_or(0);
+                        local_passed = parts[i - 1].parse().unwrap_or(0);
                     }
                 } else if *part == "failed;" || *part == "failed," {
                     if i > 0 && parts[i - 1].parse::<u32>().is_ok() {
-                        summary.tests_failed = parts[i - 1].parse().unwrap_or(0);
+                        local_failed = parts[i - 1].parse().unwrap_or(0);
                     }
                 } else if *part == "ignored;" || *part == "ignored," {
                     if i > 0 && parts[i - 1].parse::<u32>().is_ok() {
-                        summary.ignored = parts[i - 1].parse().unwrap_or(0);
+                        local_ignored = parts[i - 1].parse().unwrap_or(0);
                     }
                 } else if *part == "measured;" || *part == "measured," {
                     if i > 0 && parts[i - 1].parse::<u32>().is_ok() {
-                        summary.measured = parts[i - 1].parse().unwrap_or(0);
+                        local_measured = parts[i - 1].parse().unwrap_or(0);
                     }
                 } else if *part == "filtered"
                     && i + 1 < parts.len()
@@ -126,14 +132,21 @@ pub fn parse_test_output(output: &str) -> TestSummary {
                     && i > 0
                     && parts[i - 1].parse::<u32>().is_ok()
                 {
-                    summary.filtered_out = parts[i - 1].parse().unwrap_or(0);
+                    local_filtered_out = parts[i - 1].parse().unwrap_or(0);
                 }
             }
 
-            // Calculate total run
-            summary.tests_run = summary.tests_passed + summary.tests_failed + summary.ignored;
+            // Accumulate results from this test suite
+            summary.tests_passed += local_passed;
+            summary.tests_failed += local_failed;
+            summary.ignored += local_ignored;
+            summary.measured += local_measured;
+            summary.filtered_out += local_filtered_out;
         }
     }
+
+    // Calculate total run
+    summary.tests_run = summary.tests_passed + summary.tests_failed + summary.ignored;
 
     summary
 }
