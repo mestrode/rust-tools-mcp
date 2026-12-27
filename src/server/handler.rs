@@ -12,6 +12,7 @@ use crate::commands::coverage::{
     handle_execute_coverage, handle_get_file_coverage, handle_get_lcov_report,
     handle_get_line_coverage,
 };
+use crate::commands::doc::{DocParams, create_schema as create_doc_schema, handle_doc};
 use crate::commands::fmt::{FmtParams, create_schema as create_fmt_schema, handle_fmt};
 use crate::commands::test::{TestParams, create_schema as create_test_schema, handle_test};
 use crate::model::{
@@ -203,6 +204,32 @@ impl ServerHandler for CoverageServer {
                     )),
                 }
             }
+            "cargo_doc" => {
+                let args = request.arguments.clone().unwrap_or_default();
+                let params: DocParams =
+                    serde_json::from_value(Value::Object(args)).map_err(|e| {
+                        McpError::invalid_params(
+                            format!("Invalid parameters for cargo_doc: {}", e),
+                            None,
+                        )
+                    })?;
+
+                match handle_doc(params).await {
+                    Ok(result) => {
+                        let structured = serde_json::to_value(result)
+                            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
+                        Ok(CallToolResponse::Complete(CallToolResult::structured(
+                            structured,
+                        )))
+                    }
+                    Err(e) => Ok(CallToolResponse::Complete(
+                        CallToolResult::structured_error(json!({
+                            "success": false,
+                            "error": e.to_string()
+                        })),
+                    )),
+                }
+            }
             "cargo_check" => {
                 let args = request.arguments.clone().unwrap_or_default();
                 let params: CheckParams =
@@ -354,6 +381,7 @@ impl ServerHandler for CoverageServer {
         let test_schema = create_test_schema();
         let build_schema = create_build_schema();
         let clean_schema = create_clean_schema();
+        let doc_schema = create_doc_schema();
 
         let tools = vec![
             // Cargo tools
@@ -386,6 +414,11 @@ impl ServerHandler for CoverageServer {
                 "cargo_clean",
                 "Run cargo clean to remove generated artifacts. Returns what was cleaned and any output.",
                 clean_schema,
+            ),
+            Tool::new(
+                "cargo_doc",
+                "Run cargo doc to generate Rust documentation. Builds HTML documentation from rustdoc comments in your code.",
+                doc_schema,
             ),
             // Coverage tools (require cargo-llvm-cov)
             Tool::new(
