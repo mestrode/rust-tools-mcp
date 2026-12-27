@@ -39,6 +39,29 @@ pub struct TestParams {
     pub test_threads: Option<usize>,
     /// Name of specific test to run
     pub test_name: Option<String>,
+    /// Test only the library unit tests
+    #[serde(default)]
+    pub lib: bool,
+    /// Test only the specified binary
+    pub bin: Option<String>,
+    /// Test only the specified integration test
+    pub test: Option<String>,
+    /// Test only the specified example
+    pub example: Option<String>,
+    /// Test only the specified benchmark
+    pub bench: Option<String>,
+    /// Run all tests regardless of filtering
+    #[serde(default)]
+    pub all: bool,
+}
+
+/// Information about a failed test
+#[derive(Debug, Serialize, Clone)]
+pub struct FailedTest {
+    /// Name of the failed test
+    pub name: String,
+    /// The failure message or panic message
+    pub message: String,
 }
 
 /// A single diagnostic message from cargo test
@@ -79,6 +102,8 @@ pub struct TestResult {
     pub filtered_out: u32,
     /// Structured diagnostics (errors and warnings)
     pub diagnostics: Vec<TestDiagnostic>,
+    /// Details about failed tests
+    pub failed_tests: Vec<FailedTest>,
     /// Error message if the command failed
     pub error: Option<String>,
 }
@@ -127,6 +152,30 @@ pub async fn handle_test(params: TestParams) -> CommandResult<TestResult> {
         cmd.args(["--test-threads", &threads.to_string()]);
     }
 
+    if params.lib {
+        cmd.arg("--lib");
+    }
+
+    if let Some(bin) = params.bin {
+        cmd.args(["--bin", &bin]);
+    }
+
+    if let Some(test) = params.test {
+        cmd.args(["--test", &test]);
+    }
+
+    if let Some(example) = params.example {
+        cmd.args(["--example", &example]);
+    }
+
+    if let Some(bench) = params.bench {
+        cmd.args(["--bench", &bench]);
+    }
+
+    if params.all {
+        cmd.arg("--all");
+    }
+
     if let Some(test_name) = params.test_name {
         cmd.args(["--test", &test_name]);
     }
@@ -138,7 +187,7 @@ pub async fn handle_test(params: TestParams) -> CommandResult<TestResult> {
     })?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let _stderr = String::from_utf8_lossy(&output.stderr);
+    let stderr = String::from_utf8_lossy(&output.stderr);
 
     // Parse JSON output for diagnostics (compiler messages go to stdout with --message-format=json)
     let diagnostics = parse_test_output_json(&stdout);
@@ -170,6 +219,9 @@ pub async fn handle_test(params: TestParams) -> CommandResult<TestResult> {
     // Parse test summary from stdout (with --message-format=json, test results go to stdout)
     let test_summary = crate::commands::utils::parse_test_output(&stdout);
 
+    // Parse failed test details from stderr
+    let failed_tests = parse_failed_tests(&stderr);
+
     if !output.status.success() {
         return Ok(TestResult {
             success: false,
@@ -180,6 +232,7 @@ pub async fn handle_test(params: TestParams) -> CommandResult<TestResult> {
             measured: test_summary.measured,
             filtered_out: test_summary.filtered_out,
             diagnostics,
+            failed_tests,
             error: Some(format!(
                 "cargo test failed with {} errors and {} warnings",
                 errors, warnings
@@ -196,6 +249,7 @@ pub async fn handle_test(params: TestParams) -> CommandResult<TestResult> {
         measured: test_summary.measured,
         filtered_out: test_summary.filtered_out,
         diagnostics,
+        failed_tests,
         error: None,
     })
 }
@@ -257,6 +311,36 @@ pub fn create_schema() -> serde_json::Map<String, serde_json::Value> {
         serde_json::Value::Object(create_string_property("Name of specific test to run")),
     );
 
+    properties.insert(
+        "lib".to_string(),
+        serde_json::Value::Object(create_bool_property("Test only the library unit tests")),
+    );
+
+    properties.insert(
+        "bin".to_string(),
+        serde_json::Value::Object(create_string_property("Test only the specified binary")),
+    );
+
+    properties.insert(
+        "test".to_string(),
+        serde_json::Value::Object(create_string_property("Test only the specified integration test")),
+    );
+
+    properties.insert(
+        "example".to_string(),
+        serde_json::Value::Object(create_string_property("Test only the specified example")),
+    );
+
+    properties.insert(
+        "bench".to_string(),
+        serde_json::Value::Object(create_string_property("Test only the specified benchmark")),
+    );
+
+    properties.insert(
+        "all".to_string(),
+        serde_json::Value::Object(create_bool_property("Run all tests regardless of filtering")),
+    );
+
     let mut schema = serde_json::Map::new();
     schema.insert(
         "type".to_string(),
@@ -269,7 +353,7 @@ pub fn create_schema() -> serde_json::Map<String, serde_json::Value> {
     schema.insert(
         "description".to_string(),
         serde_json::Value::String(
-            "Run cargo test to execute unit and integration tests. Returns detailed test results including passed, failed, ignored, and filtered counts.".to_string(),
+            "Run cargo test to execute unit and integration tests. Returns detailed test results including passed, failed, ignored, and filtered counts, as well as failed test details.".to_string(),
         ),
     );
 
@@ -378,6 +462,50 @@ fn extract_spans(
     (None, None, None, None)
 }
 
+/// Parse stderr output to extract failed test details
+fn parse_failed_tests(stderr: &str) -> Vec<FailedTest> {
+    let mut failed_tests = Vec::new();
+
+    for line in stderr.lines() {
+        let trimmed = line.trim();
+
+        // Check for test failure line: "test test_name ... FAILED"
+        if let Some((test_name, message)) = parse_test_failure_line(trimmed) {
+            failed_tests.push(FailedTest {
+                name: test_name,
+                message,
+            });
+        }
+    }
+
+    failed_tests
+}
+
+/// Parse a test failure line like "test my_test ... FAILED" or "test my_test ... panicked"
+/// Returns (test_name, initial_message) if it's a failure line
+fn parse_test_failure_line(line: &str) -> Option<(String, String)> {
+    // Match lines like: "test my_test ... FAILED" or "test my_test ... panicked at '...'"
+    // Must start with "test " (with possible leading whitespace from cargo output)
+    // But NOT "test result:" lines
+    let trimmed = line.trim();
+    let line_lower = trimmed.to_lowercase();
+
+    if line_lower.starts_with("test ") 
+        && !line_lower.starts_with("test result:")
+        && (line_lower.contains(" failed") || line_lower.contains(" panicked")) {
+        // Extract test name - it's after "test " and before " ..."
+        let parts: Vec<&str> = trimmed.split_whitespace().collect();
+        if parts.len() >= 3 && parts[0].eq_ignore_ascii_case("test") {
+            let test_name = parts[1].to_string();
+            // The rest of the line after the test name is the start of the message
+            let message = parts[2..].join(" ");
+            return Some((test_name, message));
+        }
+    }
+
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -429,6 +557,12 @@ mod tests {
         assert!(!params.quiet);
         assert!(params.test_threads.is_none());
         assert!(params.test_name.is_none());
+        assert!(!params.lib);
+        assert!(params.bin.is_none());
+        assert!(params.test.is_none());
+        assert!(params.example.is_none());
+        assert!(params.bench.is_none());
+        assert!(!params.all);
     }
 
     #[test]
@@ -442,6 +576,7 @@ mod tests {
             measured: 0,
             filtered_out: 0,
             diagnostics: vec![],
+            failed_tests: vec![],
             error: None,
         };
 
@@ -452,6 +587,7 @@ mod tests {
         assert_eq!(json["tests_failed"], 2);
         assert_eq!(json["ignored"], 1);
         assert!(json["diagnostics"].as_array().unwrap().is_empty());
+        assert!(json["failed_tests"].as_array().unwrap().is_empty());
         assert!(json["error"].is_null());
     }
 
@@ -466,6 +602,7 @@ mod tests {
             measured: 0,
             filtered_out: 0,
             diagnostics: vec![],
+            failed_tests: vec![],
             error: Some("cargo test failed".to_string()),
         };
 
@@ -494,6 +631,12 @@ mod tests {
         assert!(properties.contains_key("quiet"));
         assert!(properties.contains_key("test_threads"));
         assert!(properties.contains_key("test_name"));
+        assert!(properties.contains_key("lib"));
+        assert!(properties.contains_key("bin"));
+        assert!(properties.contains_key("test"));
+        assert!(properties.contains_key("example"));
+        assert!(properties.contains_key("bench"));
+        assert!(properties.contains_key("all"));
     }
 
     #[test]
@@ -532,5 +675,50 @@ mod tests {
         // Check that array property is array
         let features_prop = properties["features"].as_object().unwrap();
         assert_eq!(features_prop["type"], "array");
+    }
+
+    #[test]
+    fn test_parse_failed_tests() {
+        let stderr = r#"running 3 tests
+ test test1 ... ok
+ test test2 ... FAILED
+ test test3 ... panicked at 'assertion failed', src/lib.rs:42:5
+
+failures:
+
+---- test2 stdout ----
+thread 'test2' panicked at 'expected 5, got 3', src/test.rs:10:8
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- test3 stdout ----
+thread 'test3' panicked at 'assertion failed', src/lib.rs:42:5
+
+failures:
+    test2
+    test3
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out"#;
+
+        let failed = parse_failed_tests(stderr);
+        assert_eq!(failed.len(), 2);
+        assert_eq!(failed[0].name, "test2");
+        assert_eq!(failed[0].message, "... FAILED");
+        assert_eq!(failed[1].name, "test3");
+        assert_eq!(failed[1].message, "... panicked at 'assertion failed', src/lib.rs:42:5");
+    }
+
+    #[test]
+    fn test_parse_failed_tests_empty() {
+        let stderr = "running 3 tests\ntest test1 ... ok\ntest test2 ... ok\ntest test3 ... ok";
+        let failed = parse_failed_tests(stderr);
+        assert!(failed.is_empty());
+    }
+
+    #[test]
+    fn test_parse_test_failure_line() {
+        assert!(parse_test_failure_line("test my_test ... FAILED").is_some());
+        assert!(parse_test_failure_line("test another_test ... panicked at 'msg'").is_some());
+        assert!(parse_test_failure_line("test passed_test ... ok").is_none());
+        assert!(parse_test_failure_line("running 5 tests").is_none());
     }
 }

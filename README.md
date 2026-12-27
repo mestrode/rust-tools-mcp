@@ -13,6 +13,7 @@ All cargo commands support:
 - **Structured diagnostics**: JSON-based error/warning messages with file, line, column, and suggested fixes
 - **Deduplication**: Automatic removal of duplicate diagnostics
 - **Severity sorting**: Errors and warnings sorted by severity (errors > warnings > notes > help)
+- **Test failure details**: cargo_test includes detailed information about failed tests
 
 Available commands:
 - **cargo_fmt**: Format Rust code according to rustfmt rules
@@ -133,6 +134,12 @@ Execute unit and integration tests.
 - `quiet` (boolean, optional): Suppress output. Default: `false`
 - `test_threads` (number, optional): Number of test threads to use
 - `test_name` (string, optional): Name of specific test to run
+- `lib` (boolean, optional): Test only the library unit tests. Default: `false`
+- `bin` (string, optional): Test only the specified binary
+- `test` (string, optional): Test only the specified integration test
+- `example` (string, optional): Test only the specified example
+- `bench` (string, optional): Test only the specified benchmark
+- `all` (boolean, optional): Run all tests regardless of filtering. Default: `false`
 
 **Returns:**
 - `success`: Whether the command executed successfully
@@ -142,6 +149,7 @@ Execute unit and integration tests.
 - `ignored`: Number of tests that were ignored
 - `measured`: Number of tests that were measured (benchmarks)
 - `filtered_out`: Number of tests that were filtered out
+- `failed_tests`: Array of failed test details (name and message)
 - `output`: Command output
 - `error`: Error message if the command failed
 
