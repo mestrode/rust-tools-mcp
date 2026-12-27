@@ -140,6 +140,7 @@ Execute unit and integration tests.
 - `example` (string, optional): Test only the specified example
 - `bench` (string, optional): Test only the specified benchmark
 - `all` (boolean, optional): Run all tests regardless of filtering. Default: `false`
+- `test_args` (array of strings, optional): Additional arguments to pass to the test binary (after --)
 
 **Returns:**
 - `success`: Whether the command executed successfully

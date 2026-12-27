@@ -53,6 +53,8 @@ pub struct TestParams {
     /// Run all tests regardless of filtering
     #[serde(default)]
     pub all: bool,
+    /// Additional arguments to pass to the test binary (after --)
+    pub test_args: Option<Vec<String>>,
 }
 
 /// Information about a failed test
@@ -178,6 +180,16 @@ pub async fn handle_test(params: TestParams) -> CommandResult<TestResult> {
 
     if let Some(test_name) = params.test_name {
         cmd.args(["--test", &test_name]);
+    }
+
+    // Add additional test arguments (passed after --)
+    if let Some(test_args) = params.test_args {
+        if !test_args.is_empty() {
+            cmd.arg("--");
+            for arg in test_args {
+                cmd.arg(arg);
+            }
+        }
     }
 
     cmd.arg("--message-format=json");
@@ -339,6 +351,14 @@ pub fn create_schema() -> serde_json::Map<String, serde_json::Value> {
     properties.insert(
         "all".to_string(),
         serde_json::Value::Object(create_bool_property("Run all tests regardless of filtering")),
+    );
+
+    properties.insert(
+        "test_args".to_string(),
+        serde_json::Value::Object(create_array_property(
+            "string",
+            "Additional arguments to pass to the test binary (after --)",
+        )),
     );
 
     let mut schema = serde_json::Map::new();
@@ -563,6 +583,7 @@ mod tests {
         assert!(params.example.is_none());
         assert!(params.bench.is_none());
         assert!(!params.all);
+        assert!(params.test_args.is_none());
     }
 
     #[test]
@@ -637,6 +658,7 @@ mod tests {
         assert!(properties.contains_key("example"));
         assert!(properties.contains_key("bench"));
         assert!(properties.contains_key("all"));
+        assert!(properties.contains_key("test_args"));
     }
 
     #[test]
